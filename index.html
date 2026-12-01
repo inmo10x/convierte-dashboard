@@ -1464,7 +1464,7 @@ function renderPL(){
   ${row('Refacturación de consumo GHL',pls.map(p=>p.ingExpRefacturacion),'rs')}
   ${row('Consumo GHL revendido (wallet)',pls.map(p=>p.ingExpConsumoRevendido),'rs')}
   ${row('Daniel — 50% del líquido',pls.map(p=>p.expDaniel),'rs',true)}
-  ${row('GHL InmoCRM (suscripción + consumo pagado)',pls.map(p=>p.expGHL),'rs',true)}
+  ${row('GHL InmoCRM (pagos + devengo por terceros)',pls.map(p=>p.expGHL),'rs',true)}
   ${row('Comisiones bancarias Stripe eXp',pls.map(p=>p.expBanc),'rs',true)}
   ${row('= RESULTADO eXp',pls.map(p=>p.resExp),'rt')}
   ${sec('(+) OTROS NO OPERACIONALES')}
@@ -1475,16 +1475,19 @@ function renderPL(){
   ${sec('MEMO — SALDOS FUERA DEL RESULTADO (saldo al cierre; total = último cierre)')}
   ${row('Deuda con los países',pls.map(p=>p.deudaPaises),'rs',false,pls[pls.length-1].deudaPaises)}
   ${row('Por cobrar a los países',pls.map(p=>p.porCobrarPaises),'rs',false,pls[pls.length-1].porCobrarPaises)}
-  ${row('Por pagar HighLevel — por confirmar medio de pago',pls.map(p=>p.porPagarHighLevel),'rs',false,pls[pls.length-1].porPagarHighLevel)}
+  ${row('Diferencia histórica GHL ago–oct — por conciliar',pls.map(p=>p.saldoHistoricoGHLPorConciliar),'rs',false,pls[pls.length-1].saldoHistoricoGHLPorConciliar)}
+  ${row('Por pagar a eXp/Daniel (HighLevel pagado con Visa 0863)',pls.map(p=>p.porPagarExpDaniel),'rs',false,pls.at(-1).porPagarExpDaniel)}
+  ${row('Por pagar a eXp/Daniel — planes por definir (fuera del P&L)',pls.map(p=>p.porPagarExpDanielPorDefinir),'rs',false,pls.at(-1).porPagarExpDanielPorDefinir)}
+  ${row('Total por pagar a eXp/Daniel',pls.map(p=>p.porPagarExpDanielTotal),'rt',false,pls.at(-1).porPagarExpDanielTotal)}
   ${row('Créditos al 30-sep por confirmar (EC / COL / PR)',pls.map(p=>p.creditosSeptiembrePorConfirmarCLP),'rs',false,pls.at(-1).creditosSeptiembrePorConfirmarCLP)}
   ${row('Saldo en Stripe',pls.map(p=>p.saldoStripe),'rs',false,pls[pls.length-1].saldoStripe)}
   ${Object.keys(WALLETS_EXP).map(pais=>row('Wallet '+pais+' (saldo neto)',pls.map((p,i)=>Math.round(p.detallePaises[pais].saldoUSD*tcFor(ms[i]))),'rs',false,Math.round(pls.at(-1).detallePaises[pais].saldoUSD*tcFor(ms.at(-1))))).join('')}
   ${row('Deuda previsional (PREVIRED)',pls.map(p=>p.deudaPrevired),'rs',false,pls[pls.length-1].deudaPrevired)}
   </tbody></table></div>
   <div style="padding:7px 14px;font-size:10px;color:var(--muted)">
-    * Ingresos y gastos salen de los movimientos bancarios, salvo el consumo de wallet reconocido al prestar el servicio y el devengo de PREVIRED. Quedan fuera: transferencias entre cuentas propias, préstamos internos y reversos de compras.<br>
-    * eXp/InmoCRM se presenta aparte: es un negocio externo que administra Daniel. Sus costos directos son la suscripción GHL de eXp (US$ 494–523 según el mes; US$ 497 desde septiembre 2026), el consumo variable que se le refactura (pass-through: lo que se le cobra a los países es su consumo) y el 50% del líquido de Daniel. Falta cargar el consumo refacturado de enero a mayo — mientras tanto queda en overhead de Acelerador. Las ~4 h/mes de Karim en facturación y cobranza quedan dentro de Acelerador.<br>
-    * Las recargas Stripe son pasivos; el consumo cobrado al país desde su wallet reduce el saldo y es ingreso de eXp. Los pagos a HighLevel son costos de eXp. Wallet positivo = deuda; negativo = por cobrar. Desde el 1-oct, wallets con apertura cero. Créditos al 30-sep por confirmar: EC US$330,64 · COL US$467,42 · PR US$493,86 (US$1.291,92), excluidos de ingresos y deuda corriente. HighLevel muestra consumo GHL acumulado desde agosto menos pagos variables, sin suscripciones. Stripe muestra cobros netos de fees menos traspasos a Relay; noviembre muestra el cierre informado de US$18,63, con la diferencia de arrastre pendiente de conciliación indicada abajo. El memo muestra el saldo acumulado en CLP al cierre de cada mes; la columna Total muestra el último cierre, sin sumar saldos.<br>
+    * Ingresos y gastos salen de los movimientos bancarios, salvo el consumo de wallet reconocido al prestar el servicio y los devengos de PREVIRED y del wallet eXp de noviembre pagado por terceros. Quedan fuera: transferencias entre cuentas propias, préstamos internos y reversos de compras.<br>
+    * eXp/InmoCRM se presenta aparte: es un negocio externo que administra Daniel. Sus costos directos son la suscripción GHL de eXp (US$ 494–523 según el mes; US$ 497 en septiembre/octubre 2026; planes de noviembre por definir, fuera del P&L), el consumo variable que se le refactura (pass-through: lo que se le cobra a los países es su consumo) y el 50% del líquido de Daniel. Falta cargar el consumo refacturado de enero a mayo — mientras tanto queda en overhead de Acelerador. Las ~4 h/mes de Karim en facturación y cobranza quedan dentro de Acelerador.<br>
+    * Las recargas Stripe son pasivos; el consumo cobrado al país desde su wallet reduce el saldo y es ingreso de eXp. Los pagos a HighLevel son costos de eXp. Wallet positivo = deuda; negativo = por cobrar. Desde el 1-oct, wallets con apertura cero. Créditos al 30-sep por confirmar: EC US$330,64 · COL US$467,42 · PR US$493,86 (US$1.291,92), excluidos de ingresos y deuda corriente. La diferencia histórica GHL conserva el consumo de agosto–octubre menos pagos variables, sin suscripciones, por conciliar: no representa HighLevel impago. Desde noviembre el pasivo a eXp/Daniel muestra recargas pagadas por terceros y planes por definir separados. Stripe muestra cobros netos de fees menos traspasos a Relay; noviembre muestra el cierre informado de US$18,63, con la diferencia de arrastre pendiente de conciliación indicada abajo. El memo muestra el saldo acumulado en CLP al cierre de cada mes; la columna Total muestra el último cierre, sin sumar saldos.<br>
     ${ms.includes('2026-11')?'<br><strong>Cierre noviembre — pendientes y fuentes</strong><br>'+CIERRE_NOVIEMBRE.pendientes.join('<br>')+'<br>':''}
     * PREVIRED se devenga por tabla mensual desde mayo de 2026; los pagos desde junio reducen la deuda previsional. En Movimientos aparece con su fecha real de pago.</div>`;
 }

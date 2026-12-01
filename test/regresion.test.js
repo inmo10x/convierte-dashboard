@@ -294,14 +294,14 @@ with tempfile.TemporaryDirectory() as tmp:
   check('memo acumulado, TC de cierre y meses futuros excluidos',()=>{
     const p=plMes('2026-10');
     equalNumber('Stripe',p.saldoStripeUSD,843.31);
-    equalNumber('HighLevel',p.porPagarHighLevelUSD,1378.90);
-    for(const campo of ['deudaPaises','porCobrarPaises','porPagarHighLevel','saldoStripe']){
+    equalNumber('HighLevel',p.saldoHistoricoGHLPorConciliarUSD,1378.90);
+    for(const campo of ['deudaPaises','porCobrarPaises','saldoHistoricoGHLPorConciliar','saldoStripe']){
       equalNumber(campo,p[campo],Math.round(p[campo+'USD']*982.28));
       equalNumber('total último cierre '+campo,plMes(null)[campo],plMes('2026-11')[campo]);
     }
     const futuro=normalizeHistorico([{...raw.find(t=>t.src==='stripe'&&t.walletId),date:'2026-11-01',monto:999}],rate);
     assert.deepEqual(plMes('2026-10',[...txns,...futuro]),p);
-    for(const campo of ['deudaPaisesUSD','porCobrarPaisesUSD','porPagarHighLevelUSD','saldoStripeUSD'])
+    for(const campo of ['deudaPaisesUSD','porCobrarPaisesUSD','saldoHistoricoGHLPorConciliarUSD','saldoStripeUSD'])
       equalNumber('junio '+campo,plMes('2026-06')[campo],0);
   });
   check('payouts ACH son traspasos; STRIPE — ACH de otra cuenta sigue ingreso',()=>{
@@ -766,9 +766,30 @@ with tempfile.TemporaryDirectory() as tmp:
     const ac=nov.filter(t=>t.cuenta==='InmoCRM AC'&&/HighLevel/.test(t.desc));
     assert.equal(ac.length,28); assert.equal(sumOrig(ac),-1006.87);
     for(const t of ac) assert.equal(lineaDe(t,rate),'acelerador');
-    const p=plMes('2026-11'); assert.equal(p.expGHL,0);
-    equalNumber('HighLevel acumulado',p.porPagarHighLevelUSD,5636.27);
-    equalNumber('HighLevel noviembre',Math.round((p.porPagarHighLevelUSD-plMes('2026-10').porPagarHighLevelUSD)*100)/100,4257.37);
+    const p=plMes('2026-11'); assert.equal(p.expGHL,4086892);
+    equalNumber('Diferencia histórica sin noviembre',p.saldoHistoricoGHLPorConciliarUSD,1378.90);
+    equalNumber('Diferencia histórica estable',p.saldoHistoricoGHLPorConciliarUSD,plMes('2026-10').saldoHistoricoGHLPorConciliarUSD);
+    assert.equal(p.porPagarExpDanielUSD,4090);
+    assert.equal(p.porPagarExpDanielPorDefinirUSD,179.70);
+    assert.equal(p.porPagarExpDanielTotalUSD,4269.70);
+    assert.equal(p.expGHLDevengadoUSD,4090);
+    assert.equal(p.expGHLDevengado,Math.round(4090*999.24));
+    assert.equal(plMes(null).expGHLDevengado,p.expGHLDevengado);
+    for(const mes of Object.keys(references)) {
+      assert.equal(plMes(mes).expGHLDevengado,0);
+      assert.equal(plMes(mes).porPagarExpDanielTotalUSD,0);
+    }
+    const antes=JSON.stringify(txns);plMes('2026-11');
+    assert.equal(JSON.stringify(txns),antes);
+    assert.equal(nov.filter(t=>t.cuenta==='InmoCRM eXp'&&/HighLevel/i.test(t.desc)).length,0);
+    // Cambiar planes no cambia P&L: sólo el pasivo por definir.
+    const datos=require('../logica.js').CIERRE_NOVIEMBRE.highLevelTerceros;
+    const planes=datos.planesPorDefinirUSD;
+    try {
+      datos.planesPorDefinirUSD=0;
+      assert.equal(plMes('2026-11').res,p.res);
+      assert.equal(plMes('2026-11').porPagarExpDanielTotalUSD,4090);
+    } finally { datos.planesPorDefinirUSD=planes; }
   });
   check('noviembre Stripe bruto, comisiones, reembolso y sin doble payout',()=>{
     const ts=nov.filter(t=>t.src==='stripe'); assert.equal(ts.length,84);
@@ -812,8 +833,9 @@ with tempfile.TemporaryDirectory() as tmp:
   });
   check('noviembre computePL exacto y resultado por línea',()=>{
     const p=plMes('2026-11');
+    // T14: sólo costo eXp +round(4090*999.24); planes excluidos. Referencias ene–oct intactas.
     const esperado={ingOp:13513004,ingNoOp:30,ingExp:4334072,ingTot:17847106,
-      gastoAcel:16014587,gastoExp:131606,resAcel:-2501583,resExp:4202466,res:1700913,
+      gastoAcel:16014587,gastoExp:4218498,resAcel:-2501583,resExp:115574,res:-2385979,
       nomina:7110171,comision:380034,previred:1504464,deudaPrevired:3799807};
     for(const [k,v] of Object.entries(esperado)) equalNumber(k,p[k],v);
     assert.equal(p.ingTot-p.gastoAcel-p.gastoExp,p.res);
@@ -835,7 +857,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert.match(element.innerHTML,/provisorio \(base octubre\)/);
     assert.match(element.innerHTML,/52369|52\.369/);
     assert.match(element.innerHTML,/3799807/);
-    assert.match(element.innerHTML,/por confirmar medio de pago/);
+    assert.match(element.innerHTML,/Por pagar a eXp\/Daniel/);
+    assert.match(element.innerHTML,/4\.269,70/);
+    assert.match(element.innerHTML,/planes por definir/);
+    assert.match(element.innerHTML,/Elizabeth/);
+    assert.ok(!element.innerHTML.includes('por confirmar medio de pago'));
+    assert.ok(!element.innerHTML.includes('Posible crédito'));
     assert.match(element.innerHTML,/Créditos al 30-sep por confirmar/);
     assert.ok(!element.innerHTML.includes('falta liquidación'));
     assert.ok(!element.innerHTML.includes('NaN'));

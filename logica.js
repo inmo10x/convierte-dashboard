@@ -117,12 +117,23 @@ const CIERRE_NOVIEMBRE = {
   mercadoPago: {apertura:411028, neto:-358659, saldo:52369, provisorio:true},
   consumoGHL: {corte:'2026-11-27', resumenUSD:4256.50, csvUSD:4257.37, diferenciaUSD:0.87},
   saldoStripeConfirmadoUSD:18.63,
+  highLevelTerceros: {
+    mes:'2026-11', tarjeta:'0863', acreedor:'eXp/Daniel',
+    recibos:40, recargas:37, walletUSD:4090, planesPorDefinirUSD:179.70,
+    recargasConfirmadas:18, recargasConfirmadasUSD:1800,
+    planes:[{fecha:'2026-11-07',concepto:'Agencia — Financial Aid 90% off sobre US$497',usd:49.70},
+      {fecha:'2026-11-11',concepto:'WhatsApp x8',usd:80},
+      {fecha:'2026-11-15',concepto:'AI Employee',usd:50}],
+  },
   pendientes: [
     'Mercado Pago: cierre implícito $52.369, provisorio; falta settlement y saldo oficial. Diferencia anterior ~$138.600 pendiente.',
     'PREVIRED noviembre: $1.504.464 provisorio (octubre); liquidación y certificado de deuda pendientes.',
-    'HighLevel: Visa 0863 fuera de cuentas cargadas; por confirmar medio de pago. No se registra pago.',
+    'Por pagar a eXp/Daniel (HighLevel pagado con Visa 0863): US$4.090 de 37 recargas del wallet Agency - Inmo eXp CRM, costo devengado eXp; más US$179,70 por definir = US$4.269,70 (40 recibos). Sin salida bancaria de Convierte.',
+    'Plan de agencia GHL de noviembre pagado con 0863; línea por definir. Planes fuera del P&L: agencia US$49,70 el 7-nov (Financial Aid 90% off sobre US$497), WhatsApp x8 US$80 el 11-nov y AI Employee US$50 el 15-nov.',
+    'Visa 0863 de Daniel/eXp: 18 recargas confirmadas por US$1.800; resto atribuido por fecha desde 4-nov. La referencia a ~22 inferidas no coincide con 37 menos 18 = 19; cantidad pendiente de aclaración. Septiembre/octubre pagados con Visa 1178 de Convierte/Relay.',
+    'Los abonos de países por Stripe acct 4 entraron a Karim vía payouts a Relay. Decisión: cuenta por pagar a eXp/Daniel; se compensará/devolverá la diferencia tras cerrar el trato con Elizabeth por el saldo pendiente; importe final pendiente.',
     'Extensión de plataforma noviembre: US$497 por facturar a eXp, receptor sin definir; no es ingreso.',
-    'Posible crédito US$50 por salida del servicio del 7-nov: sin movimiento comprobado; no cargado.',
+    'El supuesto crédito US$50 era el plan de agencia de US$49,70 del 7-nov, pagado con Visa 0863; no es crédito.',
     'Devolución Kassel: pendiente, no registrada.',
     'Lisdey: cuota 4 de 6 pagada; quedan US$600.',
     'Consumo GHL CSV al 27-nov US$4.257,37; supera el resumen US$4.256,50 en US$0,87.',
@@ -256,24 +267,32 @@ function memoStripePaises(txns, cierre, rateFn){
   const porCobrarPaisesUSD=Object.values(detallePaises).reduce((s,p)=>s+centavos(p.porCobrarUSD),0)/100;
   const saldoStripeCalculadoUSD=banco.filter(t=>t.src==='stripe'||esTraspasoStripe(t))
     .reduce((s,t)=>s+(t.src==='stripe'?1:-1)*centavos(montoEnUSD(t,rateFn)),0)/100;
-  // Cuenta por pagar acumulada desde agosto: rebilling completo, incluso países
-  // que aún pagaban por factura; excluye las suscripciones propias de agencia.
-  const consumo=Object.entries(CONSUMO_GHL_PAISES).filter(([m])=>m<=cierre)
+  // Diferencia histórica ago–oct entre rebilling y pagos variables: conservar
+  // para conciliación; no implica HighLevel impago ni deuda con Daniel.
+  const consumo=Object.entries(CONSUMO_GHL_PAISES).filter(([m])=>m<=cierre&&m<'2026-11')
     .reduce((s,[,p])=>s+Object.values(p).reduce((a,v)=>a+centavos(v),0),0);
-  const pagado=banco.filter(t=>mk(t.date)>='2026-08'&&t.src==='relay'&&
+  const pagado=banco.filter(t=>mk(t.date)>='2026-08'&&mk(t.date)<'2026-11'&&t.src==='relay'&&
     /INMOCRM EXP/i.test(t.desc||'')&&t.sub==='ghl')
     .reduce((s,t)=>s-centavos(montoEnUSD(t,rateFn)),0);
-  const porPagarHighLevelUSD=(consumo-pagado)/100;
+  const saldoHistoricoGHLPorConciliarUSD=(consumo-pagado)/100;
+  const ghl=CIERRE_NOVIEMBRE.highLevelTerceros;
+  const porPagarExpDanielUSD=cierre>=ghl.mes?ghl.walletUSD:0;
+  const porPagarExpDanielPorDefinirUSD=cierre>=ghl.mes?ghl.planesPorDefinirUSD:0;
+  const porPagarExpDanielTotalUSD=Math.round((porPagarExpDanielUSD+porPagarExpDanielPorDefinirUSD)*100)/100;
   const saldoStripeUSD=cierre==='2026-11'?CIERRE_NOVIEMBRE.saldoStripeConfirmadoUSD:saldoStripeCalculadoUSD;
   const diferenciaStripePorConciliarUSD=Math.round((saldoStripeCalculadoUSD-saldoStripeUSD)*100)/100;
   const creditosSeptiembrePorConfirmar=cierre>='2026-10'?CREDITOS_SEPTIEMBRE_POR_CONFIRMAR:{};
   const creditosSeptiembrePorConfirmarUSD=Object.values(creditosSeptiembrePorConfirmar).reduce((s,v)=>s+centavos(v),0)/100;
   const tc=tcFor(cierre,rateFn);
-  return {saldoStripeCalculadoUSD,diferenciaStripePorConciliarUSD,creditosSeptiembrePorConfirmar,creditosSeptiembrePorConfirmarUSD,
+  return {porPagarExpDanielUSD,porPagarExpDanielPorDefinirUSD,porPagarExpDanielTotalUSD,
+    porPagarExpDaniel:Math.round(porPagarExpDanielUSD*tc),
+    porPagarExpDanielPorDefinir:Math.round(porPagarExpDanielPorDefinirUSD*tc),
+    porPagarExpDanielTotal:Math.round(porPagarExpDanielTotalUSD*tc),
+    saldoStripeCalculadoUSD,diferenciaStripePorConciliarUSD,creditosSeptiembrePorConfirmar,creditosSeptiembrePorConfirmarUSD,
     creditosSeptiembrePorConfirmarCLP:Math.round(creditosSeptiembrePorConfirmarUSD*tc),
-    detallePaises,deudaPaisesUSD,porCobrarPaisesUSD,saldoStripeUSD,porPagarHighLevelUSD,
+    detallePaises,deudaPaisesUSD,porCobrarPaisesUSD,saldoStripeUSD,saldoHistoricoGHLPorConciliarUSD,
     deudaPaises:Math.round(deudaPaisesUSD*tc),porCobrarPaises:Math.round(porCobrarPaisesUSD*tc),
-    saldoStripe:Math.round(saldoStripeUSD*tc),porPagarHighLevel:Math.round(porPagarHighLevelUSD*tc)};
+    saldoStripe:Math.round(saldoStripeUSD*tc),saldoHistoricoGHLPorConciliar:Math.round(saldoHistoricoGHLPorConciliarUSD*tc)};
 }
 
 function pd(s){
@@ -504,7 +523,12 @@ function computePL({ txns, cobros, ventas, cuotas, rate, mes: m, ahora = new Dat
   const ghlRef  = Math.min(ghlVar, meses.filter(k=>k<GHL_EXP_PROPIO_DESDE)
                      .reduce((s,k)=>s+(GHL_EXP_MENSUAL[k]||0)*(TC_MENSUAL[k]||r),0));
   const expBanc =ftE.filter(t=>esCosto(t)&&t.cat==='overhead'&&t.sub==='bancario').reduce((s,t)=>s-t.monto,0);
-  const expGHL  =ftE.filter(t=>esCosto(t)&&t.sub!=='socio_exp'&&t.sub!=='bancario'&&t.cat!=='other').reduce((s,t)=>s-t.monto,0)+ghlRef;
+  // Devengo único de noviembre pagado por terceros; no se inserta en txns.
+  // Los planes por definir permanecen exclusivamente en el memo del pasivo.
+  const ghlTerceros=CIERRE_NOVIEMBRE.highLevelTerceros;
+  const expGHLDevengadoUSD=(m?m===ghlTerceros.mes:ultimoBanco>=ghlTerceros.mes)?ghlTerceros.walletUSD:0;
+  const expGHLDevengado=Math.round(expGHLDevengadoUSD*tcFor(ghlTerceros.mes,rate));
+  const expGHL  =ftE.filter(t=>esCosto(t)&&t.sub!=='socio_exp'&&t.sub!=='bancario'&&t.cat!=='other').reduce((s,t)=>s-t.monto,0)+ghlRef+expGHLDevengado;
   const gastoExp =expDaniel+expGHL+expBanc;
   const resExp   =ingExp-gastoExp;
   // ── Resultado operacional (Acelerador), ya neto del consumo refacturado ──
@@ -521,7 +545,7 @@ function computePL({ txns, cobros, ventas, cuotas, rate, mes: m, ahora = new Dat
   const vencidoUSD=cuotas.filter(c=>!c.pagado&&c.porPagar>0&&c.venc<now).reduce((s,c)=>s+c.porPagar,0);
   return {cobUSD,cobCLP,cobVUSD,ventaUSD,arUSD,whopUSD,trUSD,mpUSD,
           ingOp,ingNoOp,ingTot,ingOpUSD,ingWhop,ingMP,ingTrf,
-          gastoAcel,resAcel,ingExp,ingExpFee,ingExpRefacturacion,ingExpConsumoRevendido,ingExpConsumoRevendidoUSD,expDaniel,expGHL,expBanc,gastoExp,resExp,...memo,deudaPrevired,
+          gastoAcel,resAcel,ingExp,ingExpFee,ingExpRefacturacion,ingExpConsumoRevendido,ingExpConsumoRevendidoUSD,expDaniel,expGHL,expGHLDevengado,expGHLDevengadoUSD,expBanc,gastoExp,resExp,...memo,deudaPrevired,
           pauta,nomina,previred,previredProvisorio,mesesPreviredProvisorios,previredFaltante,mesesPreviredFaltantes,colabUSD,comision,finiquito,teamOth,totalTeam,teamRec,
           herr,costoServ:costoServNeto,arr,adv,banc,tel,reu,mue,of,fin,free,otrosOH,totalOH,ghlRef,
           sii,cred,totalTax,mb,res,vencidoUSD,

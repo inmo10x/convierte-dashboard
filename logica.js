@@ -103,13 +103,31 @@ const KW_MAP = [
 // Fuente oficial: sii.cl → Valores y Fechas → Dólar observado (promedio mensual)
 const TC_MENSUAL = {
   '2026-01': 884, '2026-02': 862, '2026-03': 910, '2026-04': 898,
-  '2026-05': 898, '2026-06': 903, '2026-07': 931, '2026-08': 917.66, '2026-09': 947.27, '2026-10': 982.28,
+  '2026-05': 898, '2026-06': 903, '2026-07': 931, '2026-08': 917.66, '2026-09': 947.27, '2026-10': 982.28, '2026-11': 999.24,
 };
 // Devengo validado: desde mayo los pagos cancelan deuda acumulada.
 const PREVIRED_DEVENGO_DESDE = '2026-05';
 const PREVIRED_MENSUAL = {
   '2026-05': 3003189, '2026-06': 2847690, '2026-07': 1994291,
-  '2026-08': 1978598, '2026-09': 1502418, '2026-10': 1504464,
+  '2026-08': 1978598, '2026-09': 1502418, '2026-10': 1504464, '2026-11': 1504464,
+};
+// Noviembre: liquidación pendiente; usar octubre por decisión validada.
+const PREVIRED_PROVISORIO = {'2026-11': true};
+const CIERRE_NOVIEMBRE = {
+  mercadoPago: {apertura:411028, neto:-358659, saldo:52369, provisorio:true},
+  consumoGHL: {corte:'2026-11-27', resumenUSD:4256.50, csvUSD:4257.37, diferenciaUSD:0.87},
+  saldoStripeConfirmadoUSD:18.63,
+  pendientes: [
+    'Mercado Pago: cierre implícito $52.369, provisorio; falta settlement y saldo oficial. Diferencia anterior ~$138.600 pendiente.',
+    'PREVIRED noviembre: $1.504.464 provisorio (octubre); liquidación y certificado de deuda pendientes.',
+    'HighLevel: Visa 0863 fuera de cuentas cargadas; por confirmar medio de pago. No se registra pago.',
+    'Extensión de plataforma noviembre: US$497 por facturar a eXp, receptor sin definir; no es ingreso.',
+    'Posible crédito US$50 por salida del servicio del 7-nov: sin movimiento comprobado; no cargado.',
+    'Devolución Kassel: pendiente, no registrada.',
+    'Lisdey: cuota 4 de 6 pagada; quedan US$600.',
+    'Consumo GHL CSV al 27-nov US$4.257,37; supera el resumen US$4.256,50 en US$0,87.',
+    'Stripe: cierre informado US$18,63; arrastre de octubre US$843,31 pendiente de conciliación, sin ajuste ficticio.',
+  ],
 };
 function esPagoDeudaPrevired(t){
   return esMovimientoBancario(t) && t.cat==='team' && t.sub==='previred' && dk(t.date)>='2026-06-01';
@@ -171,10 +189,10 @@ function clasificacionStripe(t){
   const pais=(t.desc||'').match(/Sub-Account\s*-\s*(CL|BR|EC|MX|RD|PE|COL|PR)\s*-/i)?.[1].toUpperCase();
   const wallet=!!t.walletId || /Recharge/i.test(t.desc||'');
   const paisWallet=pais || ({XMQPGYDIk8qnssDMW1oX:'CL',
-    '1hLHWISsV3Zo9qE608zq':'eXp sin país (Daniel, Qualitá)'}[t.entityId]);
+    '1hLHWISsV3Zo9qE608zq':'BR'}[t.entityId]);
   const aporte=wallet && !pais && t.entityId==='Zr7BpeEMLEcTzko2DdeI';
   const saas=!!t.saasPlanId || /Subscription creation/i.test(t.desc||'');
-  const linea=wallet||saas?'exp':'acelerador';
+  const linea=wallet||saas||t.stripeConcepto==='cuenta'?'exp':'acelerador';
   if(t.stripeTipo==='fee') return {cat:'overhead',sub:'bancario',linea};
   if(aporte) return {cat:'other',sub:'aporte_socio',linea};
   // Reembolso de un producto: resta de las ventas como cualquier devolución.
@@ -201,14 +219,16 @@ const CONSUMO_GHL_PAISES = {
   '2026-08':{CL:1303.81,BR:122.48,EC:177.97,MX:140,RD:0.38,PE:96.44,COL:84.56,PR:51.80},
   '2026-09':{CL:627.44,BR:337.34,EC:137.69,MX:89.13,RD:70.10,PE:52.38,COL:31.29,PR:6.14},
   '2026-10':{CL:639.41,BR:754.58,EC:111.11,MX:225.25,RD:114.56,PE:76.12,COL:41.23,PR:59.46},
+  // CSV gzip de rebilling, deduplicado por Transaction ID; corte 27-nov.
+  '2026-11':{CL:1697.65,BR:2372.06,EC:26.91,MX:99.68,RD:0,PE:0.30,COL:60.77,PR:0},
 };
-// MX abre octubre con la recarga de US$10 del 26-ago; no se suma otra vez
-// en recargas del período wallet. Los demás saldos iniciales son los acordados.
+// Desde octubre, apertura cero para la deuda de todos los países.
+// El reconocimiento histórico ago/sep se conserva, separado de esta apertura.
 const WALLETS_EXP = {
   CL:['2026-08',0], EC:['2026-08',146.30], COL:['2026-08',73.26], PR:['2026-08',51.80],
-  BR:['2026-10',0], MX:['2026-10',10], RD:['2026-10',0], PE:['2026-10',0],
-  'eXp sin país (Daniel, Qualitá)':['2026-08',0],
+  BR:['2026-10',0], MX:['2026-10',0], RD:['2026-10',0], PE:['2026-10',0],
 };
+const CREDITOS_SEPTIEMBRE_POR_CONFIRMAR = {EC:330.64,COL:467.42,PR:493.86};
 // Ingreso al consumir el wallet, sin crear un movimiento bancario ficticio.
 // Se excluyen los países aún refacturados por factura y el consumo desconocido.
 function consumoWalletUSD(mes){
@@ -220,8 +240,10 @@ function memoStripePaises(txns, cierre, rateFn){
   const centavos=n=>Math.round(n*100);
   const banco=txns.filter(t=>esMovimientoBancario(t)&&mk(t.date)<=cierre);
   const detallePaises={};
-  for(const [pais,[desde,inicial]] of Object.entries(WALLETS_EXP)){
-    const recargas=banco.filter(t=>esPrepagoExp(t)&&t.pais===pais&&mk(t.date)>=desde)
+  for(const [pais,[desdeHistorico,inicialHistorico]] of Object.entries(WALLETS_EXP)){
+    const desde=cierre>='2026-10'?'2026-10':desdeHistorico;
+    const inicial=cierre>='2026-10'?0:inicialHistorico;
+    const recargas=banco.filter(t=>esPrepagoExp(t)&&t.pais===pais&&mk(t.date)>=(pais==='BR'&&cierre<'2026-10'?'2026-08':desde))
       .reduce((s,t)=>s+centavos(montoEnUSD(t,rateFn)),0);
     const consumo=Object.entries(CONSUMO_GHL_PAISES).filter(([m])=>m>=desde&&m<=cierre)
       .reduce((s,[,p])=>s+centavos(p[pais]||0),0);
@@ -232,7 +254,7 @@ function memoStripePaises(txns, cierre, rateFn){
   }
   const deudaPaisesUSD=Object.values(detallePaises).reduce((s,p)=>s+centavos(p.deudaUSD),0)/100;
   const porCobrarPaisesUSD=Object.values(detallePaises).reduce((s,p)=>s+centavos(p.porCobrarUSD),0)/100;
-  const saldoStripeUSD=banco.filter(t=>t.src==='stripe'||esTraspasoStripe(t))
+  const saldoStripeCalculadoUSD=banco.filter(t=>t.src==='stripe'||esTraspasoStripe(t))
     .reduce((s,t)=>s+(t.src==='stripe'?1:-1)*centavos(montoEnUSD(t,rateFn)),0)/100;
   // Cuenta por pagar acumulada desde agosto: rebilling completo, incluso países
   // que aún pagaban por factura; excluye las suscripciones propias de agencia.
@@ -242,8 +264,14 @@ function memoStripePaises(txns, cierre, rateFn){
     /INMOCRM EXP/i.test(t.desc||'')&&t.sub==='ghl')
     .reduce((s,t)=>s-centavos(montoEnUSD(t,rateFn)),0);
   const porPagarHighLevelUSD=(consumo-pagado)/100;
+  const saldoStripeUSD=cierre==='2026-11'?CIERRE_NOVIEMBRE.saldoStripeConfirmadoUSD:saldoStripeCalculadoUSD;
+  const diferenciaStripePorConciliarUSD=Math.round((saldoStripeCalculadoUSD-saldoStripeUSD)*100)/100;
+  const creditosSeptiembrePorConfirmar=cierre>='2026-10'?CREDITOS_SEPTIEMBRE_POR_CONFIRMAR:{};
+  const creditosSeptiembrePorConfirmarUSD=Object.values(creditosSeptiembrePorConfirmar).reduce((s,v)=>s+centavos(v),0)/100;
   const tc=tcFor(cierre,rateFn);
-  return {detallePaises,deudaPaisesUSD,porCobrarPaisesUSD,saldoStripeUSD,porPagarHighLevelUSD,
+  return {saldoStripeCalculadoUSD,diferenciaStripePorConciliarUSD,creditosSeptiembrePorConfirmar,creditosSeptiembrePorConfirmarUSD,
+    creditosSeptiembrePorConfirmarCLP:Math.round(creditosSeptiembrePorConfirmarUSD*tc),
+    detallePaises,deudaPaisesUSD,porCobrarPaisesUSD,saldoStripeUSD,porPagarHighLevelUSD,
     deudaPaises:Math.round(deudaPaisesUSD*tc),porCobrarPaises:Math.round(porCobrarPaisesUSD*tc),
     saldoStripe:Math.round(saldoStripeUSD*tc),porPagarHighLevel:Math.round(porPagarHighLevelUSD*tc)};
 }
@@ -394,9 +422,11 @@ function computePL({ txns, cobros, ventas, cuotas, rate, mes: m, ahora = new Dat
     const d=pd(k+'-01'); d.setMonth(d.getMonth()+1); k=mk(d);
   }
   // El agregado también puede contener anticipos de meses aún sin liquidación.
-  const mesesCalculados=m?mesesPrevired:[...new Set([...mesesPrevired,...txns.map(txnMk)])];
+  const mesesCalculados=m?mesesPrevired:[...new Set([...mesesPrevired,...txns.filter(t=>!t.anticipo||txnMk(t)<=ultimoMesConDatos(txns,cobros,ventas)).map(txnMk)])];
   const mesesPreviredFaltantes=mesesCalculados.filter(k=>k>=PREVIRED_DEVENGO_DESDE&&PREVIRED_MENSUAL[k]==null).sort();
   const previredFaltante=mesesPreviredFaltantes.length>0;
+  const mesesPreviredProvisorios=mesesPrevired.filter(k=>PREVIRED_PROVISORIO[k]);
+  const previredProvisorio=m?!!PREVIRED_PROVISORIO[m]:mesesPreviredProvisorios.length>0;
   const acumuladoPrevired=mesesPrevired.reduce((s,k)=>s+devengoPrevired(k),0);
   const deudaPrevired=acumuladoPrevired+txns.filter(t=>esPagoDeudaPrevired(t)&&mk(t.date)<=cierrePrevired)
     .reduce((s,t)=>s+t.monto,0);
@@ -492,14 +522,14 @@ function computePL({ txns, cobros, ventas, cuotas, rate, mes: m, ahora = new Dat
   return {cobUSD,cobCLP,cobVUSD,ventaUSD,arUSD,whopUSD,trUSD,mpUSD,
           ingOp,ingNoOp,ingTot,ingOpUSD,ingWhop,ingMP,ingTrf,
           gastoAcel,resAcel,ingExp,ingExpFee,ingExpRefacturacion,ingExpConsumoRevendido,ingExpConsumoRevendidoUSD,expDaniel,expGHL,expBanc,gastoExp,resExp,...memo,deudaPrevired,
-          pauta,nomina,previred,previredFaltante,mesesPreviredFaltantes,colabUSD,comision,finiquito,teamOth,totalTeam,teamRec,
+          pauta,nomina,previred,previredProvisorio,mesesPreviredProvisorios,previredFaltante,mesesPreviredFaltantes,colabUSD,comision,finiquito,teamOth,totalTeam,teamRec,
           herr,costoServ:costoServNeto,arr,adv,banc,tel,reu,mue,of,fin,free,otrosOH,totalOH,ghlRef,
           sii,cred,totalTax,mb,res,vencidoUSD,
           tRate:ventaUSD?cobVUSD/ventaUSD*100:0};
 }
 
 if (typeof module !== 'undefined' && module.exports) module.exports = {
-  PREVIRED_DEVENGO_DESDE, PREVIRED_MENSUAL, esPagoDeudaPrevired, RUT_MAP, KW_MAP, TC_MENSUAL, GHL_EXP_MENSUAL, GHL_EXP_PROPIO_DESDE,
+  CIERRE_NOVIEMBRE, CREDITOS_SEPTIEMBRE_POR_CONFIRMAR, PREVIRED_PROVISORIO, PREVIRED_DEVENGO_DESDE, PREVIRED_MENSUAL, esPagoDeudaPrevired, RUT_MAP, KW_MAP, TC_MENSUAL, GHL_EXP_MENSUAL, GHL_EXP_PROPIO_DESDE,
   extractRut, categorize, montoEnUSD, esPrepagoExp, clasificarPrepagoExp, lineaDe, txnMk, mk, tcFor, filterBy, computePL,
   clasificacionStripe, esTraspasoStripe, consumoWalletUSD, memoStripePaises, CONSUMO_GHL_PAISES, WALLETS_EXP,
   pd, normalizeHistorico, esMovimientoBancario, ultimoMesConDatos, mergeTxnArrays, dk,

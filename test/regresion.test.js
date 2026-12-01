@@ -197,7 +197,7 @@ with tempfile.TemporaryDirectory() as tmp:
 `],{cwd:path.join(__dirname,'..')});
   });
   check('Stripe: 150 cobros (Paid y Refunded) hasta octubre con su fee, sin noviembre', () => {
-    const stripe=raw.filter(t=>t.src==='stripe');
+    const stripe=raw.filter(t=>t.src==='stripe'&&t.date<='2026-10-31');
     assert.equal(stripe.length,301);   // 150 cobros + 150 fees + 1 reembolso hasta el corte (sin verificaciones de tarjeta)
     assert.equal(new Set(stripe.map(t=>t.stripeId)).size,150);
     assert.ok(stripe.every(t=>t.usd && t.date<='2026-10-31'));
@@ -209,7 +209,7 @@ with tempfile.TemporaryDirectory() as tmp:
     ['MX descripción manda sobre entityId de Karim',t=>/Sub-Account - MX/.test(t.desc),'prepago_exp','prepago','exp','MX'],
     ['BR descripción manda sobre entityId sin país',t=>/Sub-Account - BR/.test(t.desc),'prepago_exp','prepago','exp','BR'],
     ['CL manual',t=>/Manual Recharge/.test(t.desc)&&t.entityId==='XMQPGYDIk8qnssDMW1oX','prepago_exp','prepago','exp','CL'],
-    ['sin país',t=>/Manual Recharge/.test(t.desc)&&t.entityId==='1hLHWISsV3Zo9qE608zq','prepago_exp','prepago','exp','eXp sin país (Daniel, Qualitá)'],
+    ['wallet antes sin país ahora BR',t=>/Manual Recharge/.test(t.desc)&&t.entityId==='1hLHWISsV3Zo9qE608zq','prepago_exp','prepago','exp','BR'],
     ['aporte Karim',t=>/Manual Recharge/.test(t.desc)&&t.entityId==='Zr7BpeEMLEcTzko2DdeI','other','aporte_socio','exp',undefined],
     ['SaaS metadata',t=>!!t.saasPlanId,'ingreso','saas','exp',undefined],
     ['SaaS creación sin metadata',t=>t.desc==='Subscription creation'&&!t.saasPlanId,'ingreso','saas','exp',undefined],
@@ -234,15 +234,15 @@ with tempfile.TemporaryDirectory() as tmp:
   });
   check('deuda por país al 31-oct y control septiembre',()=>{
     const p=plMes('2026-10');
-    for(const [pais,saldo] of Object.entries({CL:8.08,EC:469.53,COL:426.19,PR:434.40,BR:-254.58,MX:34.75,RD:-114.56,PE:-76.12,'eXp sin país (Daniel, Qualitá)':799}))
+    for(const [pais,saldo] of Object.entries({CL:-60.67,EC:138.89,COL:-41.23,PR:-59.46,BR:44.42,MX:24.75,RD:-114.56,PE:-76.12}))
       equalNumber(pais,p.detallePaises[pais].saldoUSD,saldo);
-    equalNumber('pasivos sin compensar',p.deudaPaisesUSD,2171.95);
-    equalNumber('activos sin compensar',p.porCobrarPaisesUSD,445.26);
+    equalNumber('pasivos sin compensar',p.deudaPaisesUSD,208.06);
+    equalNumber('activos sin compensar',p.porCobrarPaisesUSD,352.04);
     const sep=plMes('2026-09');
     for(const [pais,saldo] of Object.entries({EC:330.64,COL:467.42,PR:493.86}))
       equalNumber(pais,sep.detallePaises[pais].saldoUSD,saldo);
-    // MX: recarga de agosto pasa a saldo inicial en octubre, sin duplicarla.
-    equalNumber('MX saldo inicial',p.detallePaises.MX.saldoInicialUSD,10);
+    // T13: todos los países parten de cero el 1-oct.
+    equalNumber('MX saldo inicial',p.detallePaises.MX.saldoInicialUSD,0);
     equalNumber('MX aún sin wallet septiembre',sep.detallePaises.MX.saldoInicialUSD,0);
     equalNumber('MX recargas desde octubre',p.detallePaises.MX.recargasUSD,250);
     equalNumber('BR antes de wallet',sep.detallePaises.BR.consumoUSD,0);
@@ -269,12 +269,13 @@ with tempfile.TemporaryDirectory() as tmp:
     }
     for(const mes of ['2026-01','2026-02','2026-03','2026-04','2026-05','2026-06','2026-07'])
       equalNumber(mes+' sin ingreso wallet',plMes(mes).ingExpConsumoRevendido,0);
-    equalNumber('agregado CLP por TC mensual',plMes(null).ingExpConsumoRevendido,4231038);
+    equalNumber('agregado CLP por TC mensual',plMes(null).ingExpConsumoRevendido,8485172);
   });
   check('wallet: deuda neta + ingreso reconocido = recargas + saldo inicial',()=>{
     let reconocido=0;
     for(const mes of ['2026-08','2026-09','2026-10']){
       const p=plMes(mes);
+      if(mes==='2026-10') reconocido=0; // apertura cero; no revierte ingreso histórico
       reconocido+=Math.round(p.ingExpConsumoRevendidoUSD*100);
       let consumo=0, fondos=0;
       for(const [pais,d] of Object.entries(p.detallePaises)){
@@ -296,7 +297,7 @@ with tempfile.TemporaryDirectory() as tmp:
     equalNumber('HighLevel',p.porPagarHighLevelUSD,1378.90);
     for(const campo of ['deudaPaises','porCobrarPaises','porPagarHighLevel','saldoStripe']){
       equalNumber(campo,p[campo],Math.round(p[campo+'USD']*982.28));
-      equalNumber('total último cierre '+campo,plMes(null)[campo],p[campo]);
+      equalNumber('total último cierre '+campo,plMes(null)[campo],plMes('2026-11')[campo]);
     }
     const futuro=normalizeHistorico([{...raw.find(t=>t.src==='stripe'&&t.walletId),date:'2026-11-01',monto:999}],rate);
     assert.deepEqual(plMes('2026-10',[...txns,...futuro]),p);
@@ -313,13 +314,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert.ok(ts.length);assert.ok(ts.every(t=>t.cat==='ingreso'));
   });
 
-  // El ledger mantiene 2435 entradas; los dos asientos generados no son histórico.
-  check('total histórico', () => equalNumber('entradas originales', raw.length, 2440));
+  // El ledger mantiene 2715 entradas; los dos asientos generados no son histórico.
+  check('total histórico', () => equalNumber('entradas originales', raw.length, 2715));
   check('total normalizado', () => {
-    equalNumber('históricos normalizados', normalized.filter(t=>t.historico).length, 2440);
-    equalNumber('incluidos reversos', normalized.length, 2442);
+    equalNumber('históricos normalizados', normalized.filter(t=>t.historico).length, 2715);
+    equalNumber('incluidos reversos', normalized.length, 2717);
   });
-  check('total combinado', () => equalNumber('incluidos reversos', txns.length, 2442));
+  check('total combinado', () => equalNumber('incluidos reversos', txns.length, 2717));
 
   check('dos reversos reales en septiembre, con CLP y clasificación originales', () => {
     const reversos = normalized.filter(t=>t.reverso);
@@ -385,7 +386,7 @@ with tempfile.TemporaryDirectory() as tmp:
     equalNumber('costo total eXp', plMes(null, movimientos).expDaniel, 100);
   });
   check('asientos excluidos de cuentas y del último cierre bancario T3', () => {
-    equalNumber('movimientos bancarios', normalized.filter(esMovimientoBancario).length, 2438);
+    equalNumber('movimientos bancarios', normalized.filter(esMovimientoBancario).length, 2713);
     const sinAsientos = normalized.filter(esMovimientoBancario);
     equalNumber('saldo agregado T3', plMes(null).deudaPaises, plMes(null, sinAsientos).deudaPaises);
     equalNumber('saldo USD agregado T3', plMes(null).deudaPaisesUSD, plMes(null, sinAsientos).deudaPaisesUSD);
@@ -552,19 +553,17 @@ with tempfile.TemporaryDirectory() as tmp:
         assert.ok(Number.isFinite(PREVIRED_MENSUAL[mes]),`Falta PREVIRED_MENSUAL para mes cerrado ${mes}`);
     }
   });
-  check('noviembre sin liquidación no lanza y señala PREVIRED pendiente', () => {
-    let p;
-    assert.doesNotThrow(()=>{p=plMes('2026-11');});
-    assert.equal(p.previred,0);
-    assert.equal(p.previredFaltante,true);
-    assert.deepEqual(p.mesesPreviredFaltantes,['2026-11']);
-    equalNumber('deuda sin liquidación noviembre',p.deudaPrevired,plMes('2026-10').deudaPrevired);
-    assert.equal(p.nomina,2982280);
-    assert.equal(plMes('2026-10').previredFaltante,false);
-    assert.deepEqual(plMes('2026-10').mesesPreviredFaltantes,[]);
-    assert.equal(plMes(null).previredFaltante,true);
-    assert.deepEqual(plMes(null).mesesPreviredFaltantes,['2026-11']);
-    assert.deepEqual(plMes('2026-12').mesesPreviredFaltantes,['2026-11','2026-12']);
+  check('noviembre PREVIRED provisorio visible sin falta liquidación', () => {
+    const p=plMes('2026-11');
+    assert.equal(p.previred,1504464);
+    assert.equal(p.previredFaltante,false);
+    assert.equal(p.previredProvisorio,true);
+    assert.deepEqual(p.mesesPreviredFaltantes,[]);
+    equalNumber('deuda noviembre',p.deudaPrevired,3799807);
+    assert.equal(plMes('2026-10').previredProvisorio,false);
+    assert.equal(plMes(null).previredFaltante,false);
+    assert.equal(plMes(null).previredProvisorio,true);
+    assert.deepEqual(plMes('2026-12').mesesPreviredFaltantes,['2026-12']);
   });
   check('pago octubre solo reduce deuda, nunca resultados', () => {
     for(const desc of ['PREVIRED','Isapre Consalud','AFP Habitat','FONASA']) {
@@ -584,7 +583,7 @@ with tempfile.TemporaryDirectory() as tmp:
   check('deuda PREVIRED cierres y límite bancario', () => {
     const deudas=[3003189,1993290,3399692,2914855,4417273];
     deudas.forEach((v,i)=>equalNumber('deuda',plMes(`2026-0${i+5}`).deudaPrevired,v));
-    equalNumber('total último mes tabla',plMes(null).deudaPrevired,plMes('2026-10').deudaPrevired);
+    equalNumber('total último mes tabla',plMes(null).deudaPrevired,plMes('2026-11').deudaPrevired);
   });
 
   const octRaw=raw.filter(t=>t.src!=='stripe'&&t.date.startsWith('2026-10'));
@@ -655,12 +654,12 @@ with tempfile.TemporaryDirectory() as tmp:
       nomina:8693211,previred:1504464,colabUSD:3472360,comision:174420,
       totalTeam:13844455,totalOH:1494595,sii:461486,cred:1377831,
       expGHL:1598925,expBanc:65820,expDaniel:0,ingNoOp:98,
-      deudaPaisesUSD:2171.95,porCobrarPaisesUSD:445.26,deudaPrevired:2295343};
+      deudaPaisesUSD:208.06,porCobrarPaisesUSD:352.04,deudaPrevired:2295343};
     for(const [k,v] of Object.entries(esperado)) equalNumber(k,p[k],v);
     const devoluciones=oct.filter(t=>t.sub==='devolucion').reduce((s,t)=>s+t.monto,0);
     equalNumber('devoluciones',devoluciones,-2244684);
     equalNumber('ventas brutas',p.ingOp-devoluciones,18643253);
-    equalNumber('memo total último cierre',plMes(null).deudaPrevired,p.deudaPrevired);
+    equalNumber('memo total último cierre',plMes(null).deudaPrevired,p.deudaPrevired+1504464);
   });
 
   check('fecha ISO local', () => {
@@ -688,13 +687,13 @@ with tempfile.TemporaryDirectory() as tmp:
   });
   check('un anticipo exportado y vuelto a cargar sigue imputado al mes siguiente', () => {
     const ant = raw.filter(t=>t.anticipo);
-    assert.equal(ant.length, 4);
+    assert.equal(ant.length, 6);
     // Mismo mapeo que exportHistorico() en index.html: conserva la marca anticipo.
     const exportado = normalizeHistorico(raw, rate).filter(t=>t.anticipo).map(t=>({
       date: dk(t.date), desc: t.desc, monto: t.usd&&t.montoOrig!=null?t.montoOrig:t.monto,
       usd: !!t.usd, rut: t.rut||'', src: t.src, ...(t.anticipo?{anticipo:true}:{}) }));
     const recargado = normalizeHistorico(exportado, rate);
-    assert.ok(recargado.every(t=>t.anticipo && txnMk(t)==='2026-11'));
+    assert.ok(recargado.every(t=>t.anticipo && txnMk(t)===(dk(t.date).startsWith('2026-10')?'2026-11':'2026-12')));
     assert.match(fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8'), /anticipo:true/);
   });
   // Revisión adversarial de T12 (resuelto por Opus): reembolsos en el importador de Stripe.
@@ -716,6 +715,137 @@ with tempfile.TemporaryDirectory() as tmp:
     assert.equal(l.find(t=>t.stripeTipo==='reembolso').date, '2026-11-06');
     assert.deepEqual(correr(reemb), l);               // idempotente
     assert.equal(total(correr(reemb,'2026-10-31')), 97); // reembolso posterior al corte queda fuera
+  });
+
+  // T13: noviembre. Controles independientes de los montos fuente y del P&L.
+  const novRaw=raw.filter(t=>t.date.startsWith('2026-11'));
+  const nov=txns.filter(t=>dk(t.date).startsWith('2026-11'));
+  const sumOrig=ts=>Math.round(ts.reduce((a,t)=>a+(t.montoOrig??t.monto),0)*100)/100;
+  for(const [src,n,neto] of [['relay',150,4618.40],['scotiabank',19,938749],['santander',16,-169683],['mp',6,-358659]])
+    check('noviembre cartola '+src,()=>{
+      const ts=nov.filter(t=>t.src===src); assert.equal(ts.length,n); equalNumber('neto',sumOrig(ts),neto);
+    });
+  for(const [cuenta,n,apertura,cierre] of [
+    ['Business Checking',95,1793.15,6438.27],['InmoCRM AC',47,130,0],
+    ['InmoCRM eXp',0,200.23,200.23],['Overhead HH',7,130.55,233.80],['Business Savings',1,400,400.03]])
+    check('noviembre Relay '+cuenta,()=>{
+      const ts=nov.filter(t=>t.src==='relay'&&t.cuenta===cuenta); assert.equal(ts.length,n);
+      equalNumber('cierre',Math.round((apertura+sumOrig(ts))*100)/100,cierre);
+    });
+  check('noviembre traspasos internos sin P&L',()=>{
+    const relay=nov.filter(t=>/Relay: traspaso interno/.test(t.desc));
+    assert.equal(sumOrig(relay),0);
+    const bancos=nov.filter(t=>t.sub==='transferencia_interna'&&t.src!=='relay');
+    assert.equal(sumOrig(bancos),0); assert.equal(bancos.length,6);
+    for(const t of [...relay,...bancos]) assert.equal(t.cat,'other');
+  });
+  check('noviembre sueldos, comisiones y anticipos correctos',()=>{
+    for(const socio of ['Karim','Guillermo']){
+      const sueldo=txns.filter(t=>t.src==='relay'&&t.desc.includes('Sueldo '+socio)&&txnMk(t)==='2026-11');
+      assert.equal(sumOrig(sueldo),-1000);
+      const anticipo=nov.filter(t=>t.desc.includes('Sueldo '+socio)&&t.anticipo);
+      assert.equal(anticipo.length,1);assert.equal(anticipo[0].montoOrig,-500);assert.equal(txnMk(anticipo[0]),'2026-12');
+    }
+    assert.equal(sumOrig(nov.filter(t=>/Nury/.test(t.desc)&&t.sub==='nomina')),-819009);
+    assert.equal(sumOrig(nov.filter(t=>/Nury/.test(t.desc)&&t.sub==='comision')),-380034);
+    assert.equal(sumOrig(nov.filter(t=>/Alexandra/.test(t.desc))),-809642);
+    assert.equal(sumOrig(nov.filter(t=>t.name==='Guillermo — sueldo vía Global66 CLP')),-500000);
+    assert.equal(sumOrig(nov.filter(t=>t.src==='scotiabank'&&/Karim/.test(t.desc))),-500000);
+  });
+  check('noviembre excepciones comerciales y ausencias confirmadas',()=>{
+    assert.equal(sumOrig(nov.filter(t=>/DANITZA/.test(t.desc))),1000100);
+    const higgs=nov.find(t=>/Higgsfield/.test(t.desc));
+    assert.equal(higgs.montoOrig,-480);assert.equal(higgs.sub,'herramienta');
+    assert.equal(sumOrig(nov.filter(t=>/Lisdey/.test(t.desc))),-300);
+    assert.equal(nov.filter(t=>/Josna|Mahalo|Kassel/i.test(t.desc)).length,0);
+    assert.equal(nov.filter(t=>['previred','sii','credito'].includes(t.sub)).length,0);
+    assert.equal(nov.filter(t=>t.src==='g66').length,0);
+    assert.equal(nov.filter(t=>t.sub==='sin_clasificar').length,0);
+  });
+  check('noviembre HighLevel AC y eXp separados, ningún pago inventado',()=>{
+    const ac=nov.filter(t=>t.cuenta==='InmoCRM AC'&&/HighLevel/.test(t.desc));
+    assert.equal(ac.length,28); assert.equal(sumOrig(ac),-1006.87);
+    for(const t of ac) assert.equal(lineaDe(t,rate),'acelerador');
+    const p=plMes('2026-11'); assert.equal(p.expGHL,0);
+    equalNumber('HighLevel acumulado',p.porPagarHighLevelUSD,5636.27);
+    equalNumber('HighLevel noviembre',Math.round((p.porPagarHighLevelUSD-plMes('2026-10').porPagarHighLevelUSD)*100)/100,4257.37);
+  });
+  check('noviembre Stripe bruto, comisiones, reembolso y sin doble payout',()=>{
+    const ts=nov.filter(t=>t.src==='stripe'); assert.equal(ts.length,84);
+    assert.equal(sumOrig(ts.filter(t=>t.stripeTipo==='cobro')),4317);
+    assert.equal(sumOrig(ts.filter(t=>t.stripeTipo==='fee')),-139.83);
+    assert.equal(sumOrig(ts.filter(t=>t.stripeTipo==='reembolso')),-26);
+    assert.equal(sumOrig(ts.filter(t=>t.cat==='prepago_exp')),4100);
+    assert.equal(sumOrig(ts.filter(t=>t.sub==='stripe_producto')),137);
+    assert.equal(sumOrig(ts.filter(t=>t.sub==='saas')),80);
+    const payouts=nov.filter(t=>t.desc==='InmoCRM eXp — ACH');
+    assert.equal(payouts.length,13);assert.equal(sumOrig(payouts),4132.54);
+    for(const t of payouts) assert.equal(t.cat,'other');
+    const otras=nov.filter(t=>t.desc==='STRIPE — ACH');assert.equal(otras.length,20);assert.equal(sumOrig(otras),9232.51);
+    for(const t of otras) assert.equal(t.cat,'ingreso');
+    const p=plMes('2026-11');assert.equal(p.saldoStripeUSD,18.63);assert.equal(p.saldoStripeCalculadoUSD,861.94);
+    assert.equal(p.diferenciaStripePorConciliarUSD,843.31);
+  });
+  check('noviembre metadata Stripe sin contactos ni tarjetas',()=>{
+    const permitidos=['date','desc','src','usd','cuenta','stripeId','stripeBalanceId','stripeTipo','stripeConcepto','walletId','entityId','saasPlanId','monto'];
+    for(const t of novRaw.filter(t=>t.src==='stripe')){
+      assert.ok(Object.keys(t).every(k=>permitidos.includes(k)));
+      assert.ok(!/@|https?:|Daniel|Qualitá/.test(t.desc));
+    }
+  });
+  for(const [pais,consumo,recargas,saldo] of [
+    ['MX',324.93,250,-74.93],['RD',114.56,0,-114.56],['PE',76.42,0,-76.42],
+    ['BR',3126.64,3049,-77.64],['COL',102,0,-102],['PR',59.46,0,-59.46],
+    ['CL',2337.06,2428.74,91.68],['EC',138.02,250,111.98]])
+    check('noviembre cuadre país '+pais,()=>{
+      const d=plMes('2026-11').detallePaises[pais];
+      assert.equal(d.saldoInicialUSD,0);assert.equal(d.consumoUSD,consumo);
+      assert.equal(d.recargasUSD,recargas);assert.equal(d.saldoUSD,saldo);
+    });
+  check('noviembre créditos septiembre separados y corte CSV documentado',()=>{
+    const p=plMes('2026-11'), {CIERRE_NOVIEMBRE:c}=require('../logica.js');
+    assert.equal(p.creditosSeptiembrePorConfirmarUSD,1291.92);
+    assert.equal(p.deudaPaisesUSD,203.66);assert.equal(p.porCobrarPaisesUSD,505.01);
+    assert.equal(c.consumoGHL.corte,'2026-11-27');assert.equal(c.consumoGHL.diferenciaUSD,0.87);
+    assert.equal(c.mercadoPago.saldo,52369);assert.equal(c.mercadoPago.provisorio,true);
+    assert.equal(p.ingExpConsumoRevendidoUSD,4257.37);
+  });
+  check('noviembre computePL exacto y resultado por línea',()=>{
+    const p=plMes('2026-11');
+    const esperado={ingOp:13513004,ingNoOp:30,ingExp:4334072,ingTot:17847106,
+      gastoAcel:16014587,gastoExp:131606,resAcel:-2501583,resExp:4202466,res:1700913,
+      nomina:7110171,comision:380034,previred:1504464,deudaPrevired:3799807};
+    for(const [k,v] of Object.entries(esperado)) equalNumber(k,p[k],v);
+    assert.equal(p.ingTot-p.gastoAcel-p.gastoExp,p.res);
+    assert.equal(require('../logica.js').ultimoMesConDatos(txns),'2026-11');
+  });
+  check('UI P&L: noviembre renderiza montos y avisos provisorios',()=>{
+    const vm=require('node:vm'), logic=require('../logica.js');
+    const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+    for(const script of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)) new vm.Script(script[1]);
+    const render=html.slice(html.indexOf('function renderPL(){'),html.indexOf('function renderVentas(){'));
+    // Aislar únicamente renderPL (termina antes del siguiente encabezado).
+    const fn=render.slice(0,render.indexOf('\n}\n')+3);
+    const element={innerHTML:''};
+    const context={activeMonth:'2026-11',allMonths:()=>['2026-10','2026-11'],plData:plMes,
+      ml:k=>k,fmt:n=>String(n),pct:n=>String(n),tcFor:logic.tcFor,
+      WALLETS_EXP:logic.WALLETS_EXP,CIERRE_NOVIEMBRE:logic.CIERRE_NOVIEMBRE,
+      document:{getElementById:()=>element}};
+    vm.runInNewContext(fn+';renderPL();',context);
+    assert.match(element.innerHTML,/provisorio \(base octubre\)/);
+    assert.match(element.innerHTML,/52369|52\.369/);
+    assert.match(element.innerHTML,/3799807/);
+    assert.match(element.innerHTML,/por confirmar medio de pago/);
+    assert.match(element.innerHTML,/Créditos al 30-sep por confirmar/);
+    assert.ok(!element.innerHTML.includes('falta liquidación'));
+    assert.ok(!element.innerHTML.includes('NaN'));
+    context.activeMonth=null;vm.runInNewContext(fn+';renderPL();',context);
+    assert.ok(!element.innerHTML.includes('NaN'));
+  });
+  check('balance_history: formatos, corte, privacidad y reimportación',()=>{
+    const cp=require('node:child_process');
+    const r=cp.spawnSync('python3',['-B',path.join(__dirname,'stripe_balance.test.py')],{encoding:'utf8'});
+    assert.equal(r.status,0,r.stdout+r.stderr);
   });
 } catch (error) {
   failed++;

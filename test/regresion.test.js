@@ -333,13 +333,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert.ok(ts.length);assert.ok(ts.every(t=>t.cat==='ingreso'));
   });
 
-  // El ledger mantiene 2728 entradas; los dos asientos generados no son histórico.
-  check('total histórico', () => equalNumber('entradas originales', raw.length, 2728));
+  // El ledger mantiene 2729 entradas; los dos asientos generados no son histórico.
+  check('total histórico', () => equalNumber('entradas originales', raw.length, 2729));
   check('total normalizado', () => {
-    equalNumber('históricos normalizados', normalized.filter(t=>t.historico).length, 2728);
-    equalNumber('incluidos reversos', normalized.length, 2730);
+    equalNumber('históricos normalizados', normalized.filter(t=>t.historico).length, 2729);
+    equalNumber('incluidos reversos', normalized.length, 2731);
   });
-  check('total combinado', () => equalNumber('incluidos reversos', txns.length, 2730));
+  check('total combinado', () => equalNumber('incluidos reversos', txns.length, 2731));
 
   check('dos reversos reales en septiembre, con CLP y clasificación originales', () => {
     const reversos = normalized.filter(t=>t.reverso);
@@ -405,7 +405,7 @@ with tempfile.TemporaryDirectory() as tmp:
     equalNumber('costo total eXp', plMes(null, movimientos).expDaniel, 100);
   });
   check('asientos excluidos de cuentas y del último cierre bancario T3', () => {
-    equalNumber('movimientos bancarios', normalized.filter(esMovimientoBancario).length, 2726);
+    equalNumber('movimientos bancarios', normalized.filter(esMovimientoBancario).length, 2727);
     const sinAsientos = normalized.filter(esMovimientoBancario);
     equalNumber('saldo agregado T3', plMes(null).deudaPaises, plMes(null, sinAsientos).deudaPaises);
     equalNumber('saldo USD agregado T3', plMes(null).deudaPaisesUSD, plMes(null, sinAsientos).deudaPaisesUSD);
@@ -445,11 +445,18 @@ with tempfile.TemporaryDirectory() as tmp:
     });
   }
 
+  check('Relay: toda fila bancaria tiene cuenta (solo la provisión de sueldo de agosto queda sin cuenta)', () => {
+    const sin=raw.filter(t=>t.src==='relay'&&!t.cuenta);
+    assert.equal(sin.length,1); assert.equal(sin[0].provision,true);
+    const jul=raw.filter(t=>t.src==='relay'&&t.date<'2026-09-01'&&t.cuenta);
+    assert.equal(jul.length,172);
+    assert.deepEqual(['Business Checking','InmoCRM AC','InmoCRM eXp'].map(c=>jul.filter(t=>t.cuenta===c).length),[150,13,9]);
+  });
   check('histórico anterior a septiembre intacto y libro ordenado', () => {
     const crypto = require('node:crypto');
     const anteriores = raw.filter(t=>t.src!=='stripe'&&t.date<'2026-09');
     assert.equal(crypto.createHash('sha256').update(JSON.stringify(anteriores)).digest('hex'),
-      'b0511985caf2061d6d8d23e80ba4090a9d744c667079464079fcc4746456653e');
+      'b4282341661492bfc09f835e707fe15412b5fca91691c3a830c323a64b0d230a');
     assert.ok(raw.every((t,i)=>!i || t.date>=raw[i-1].date));
   });
   const sepRaw = raw.filter(t=>t.src!=='stripe'&&t.date.startsWith('2026-09'));
@@ -610,8 +617,8 @@ with tempfile.TemporaryDirectory() as tmp:
   check('octubre: histórico anterior intacto, 301 nuevos y cero sin clasificar', () => {
     assert.equal(require('node:crypto').createHash('sha256')
       .update(JSON.stringify(raw.filter(t=>t.src!=='stripe'&&t.date<'2026-10'))).digest('hex'),
-      'b54355d06e1ba94505bf5dbadea6d22904be6ddba4b6ade80590aee67708ac31');
-    assert.equal(octRaw.length,301);
+      '4e4387f44621f6f6c802c451ba29f8807a2b78c3941f61e4b98b7f9f260b816b');
+    assert.equal(octRaw.length,302);   // 301 del cierre + el depósito de US$ 400 en Business Savings (30-oct) que faltaba
     assert.equal(oct.filter(t=>t.sub==='sin_clasificar').length,0);
     assert.ok(raw.every((t,i)=>!i||t.date>=raw[i-1].date));
   });

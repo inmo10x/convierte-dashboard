@@ -194,7 +194,7 @@ function categorize(desc,rut,monto,montoUSD,contexto={}){
 // T12: el payout de esta cuenta Stripe es un traspaso, incluido ACH Pull.
 // STRIPE — ACH pertenece a otra cuenta y conserva su clasificación.
 function esTraspasoStripe(t){
-  return t.src==='relay' && /^(INMOCRM EXP|ACELERADOR INMOB) — ACH(?: Pull)?$/i.test(t.desc||'');
+  return t.src==='relay' && /^(INMOCRM EXP|ACELERADOR INMOB) — (?:ACH(?: Pull)?|ACELERADOR)$/i.test(t.desc||'');
 }
 function clasificacionStripe(t){
   const pais=(t.desc||'').match(/Sub-Account\s*-\s*(CL|BR|EC|MX|RD|PE|COL|PR)\s*-/i)?.[1].toUpperCase();

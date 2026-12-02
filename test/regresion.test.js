@@ -41,12 +41,12 @@ try {
     // Corrección T12: consumo wallet reconocido como ingreso eXp: +$1.484.902,
     // +$760.241 y +$1.985.895 en ago/sep/oct. Acelerador no cambia.
     // Enero–julio conservan las referencias de T12 inicial.
-    '2026-07': [3739944, -4306367, 5460071],
-    '2026-08': [463821, -2779416, 3243237],
+    '2026-07': [2999101, -5044231, 5457092],
+    '2026-08': [458270, -2779416, 3237686],
     // Sep −1.364 y oct +24.125: el importador ahora carga los pagos reembolsados
     // (cobro, comisión que Stripe no devuelve y reembolso en su propia fecha).
-    '2026-09': [900578, -2343961, 3123990],
-    '2026-10': [8474294, -3688698, 12162894],
+    '2026-09': [861807, -2382685, 3123943],
+    '2026-10': [8473724, -3688698, 12162324],
   };
   for (const [mes, expected] of Object.entries(references)) {
     const pl = computePL({ txns, cobros: [], ventas: [], cuotas: [], rate, mes, ahora });
@@ -196,13 +196,28 @@ with tempfile.TemporaryDirectory() as tmp:
     assert json.loads(original)[0]['desc']==row['Description']
 `],{cwd:path.join(__dirname,'..')});
   });
+  check('Stripe cuenta 4: payout del 24-jul ("ACELERADOR INMOB — ACELERADOR") es traspaso, no ingreso', () => {
+    const p=normalized.find(t=>t.src==='relay'&&t.desc==='ACELERADOR INMOB — ACELERADOR');
+    assert.ok(p); assert.equal(p.monto>0,true); assert.equal(p.cat,'other'); assert.equal(p.sub,'transferencia_interna');
+  });
+  check('Stripe cuenta 4: contracargo del 16-sep (reembolso 25,88 + comisión 15) y 11 comisiones de cuenta de jul–oct', () => {
+    const b=raw.filter(t=>t.src==='stripe'&&t.stripeBalanceId&&t.date<'2026-11-01');
+    assert.equal(b.length,13);
+    assert.equal(Math.round(b.reduce((s,t)=>s+t.monto*100,0))/100,-50.76);
+    const c=b.filter(t=>t.date==='2026-09-16'); assert.equal(c.length,2);
+    assert.equal(c.filter(t=>t.stripeTipo==='reembolso')[0].monto,-25.88);
+    assert.equal(c.filter(t=>t.stripeTipo==='fee')[0].monto,-15);
+    assert.equal(b.filter(t=>t.stripeConcepto==='cuenta').length,11);
+  });
   check('Stripe: 150 cobros (Paid y Refunded) hasta octubre con su fee, sin noviembre', () => {
     const stripe=raw.filter(t=>t.src==='stripe'&&t.date<='2026-10-31');
-    assert.equal(stripe.length,301);   // 150 cobros + 150 fees + 1 reembolso hasta el corte (sin verificaciones de tarjeta)
-    assert.equal(new Set(stripe.map(t=>t.stripeId)).size,150);
+    // 301 del export de pagos (150 cobros + 150 fees + 1 reembolso, sin verificaciones de tarjeta)
+    // + 13 de balance_history: 11 comisiones de cuenta sueltas y el contracargo del 16-sep (reembolso + fee).
+    assert.equal(stripe.length,314);
+    assert.equal(new Set(stripe.map(t=>t.stripeId)).size,161);
     assert.ok(stripe.every(t=>t.usd && t.date<='2026-10-31'));
     for(const t of stripe.filter(t=>t.stripeTipo==='cobro'))
-      assert.equal(stripe.filter(f=>f.stripeId===t.stripeId&&f.stripeTipo==='fee').length,1);
+      assert.equal(stripe.filter(f=>f.stripeId===t.stripeId&&f.stripeTipo==='fee'&&!f.stripeBalanceId).length,1);
   });
   for(const [label,filtro,cat,sub,linea,pais] of [
     ['CL real',t=>/Sub-Account - CL/.test(t.desc),'prepago_exp','prepago','exp','CL'],
@@ -249,6 +264,10 @@ with tempfile.TemporaryDirectory() as tmp:
   });
   // Efecto de cargar los pagos reembolsados (ver referencias de sep y oct).
   const AJUSTE_REEMBOLSOS={'2026-09':-1364,'2026-10':24125};
+  // Comisiones de cuenta de Stripe (línea eXp) agregadas desde balance_history en jul–oct: bajan el resultado eXp.
+  const FEES_CUENTA_STRIPE_CLP={'2026-08':5551,'2026-09':47,'2026-10':570};
+  // Contracargo del 16-sep (US$ 25,88 + US$ 15 de comisión) sobre una venta de Acelerador.
+  const CONTRACARGO_STRIPE_CLP={'2026-09':38724};
   check('consumo wallet es ingreso eXp del mes, separado de fees y caja',()=>{
     const controles=[
       ['2026-08',1618.14,1484902,1758335,-1021081,-2779416],
@@ -260,9 +279,9 @@ with tempfile.TemporaryDirectory() as tmp:
       equalNumber(mes+' USD',p.ingExpConsumoRevendidoUSD,usd);
       equalNumber(mes+' CLP',p.ingExpConsumoRevendido,clp);
       equalNumber(mes+' TC',clp,Math.round(usd*TC_MENSUAL[mes]));
-      equalNumber(mes+' incremento eXp',p.resExp-expAntes,clp);
-      equalNumber(mes+' incremento total',p.res-resAntes,clp+(AJUSTE_REEMBOLSOS[mes]||0));
-      equalNumber(mes+' Acelerador intacto',p.resAcel,acelAntes+(AJUSTE_REEMBOLSOS[mes]||0));
+      equalNumber(mes+' incremento eXp',p.resExp-expAntes,clp-FEES_CUENTA_STRIPE_CLP[mes]);
+      equalNumber(mes+' incremento total',p.res-resAntes,clp+(AJUSTE_REEMBOLSOS[mes]||0)-FEES_CUENTA_STRIPE_CLP[mes]-(CONTRACARGO_STRIPE_CLP[mes]||0));
+      equalNumber(mes+' Acelerador intacto',p.resAcel,acelAntes+(AJUSTE_REEMBOLSOS[mes]||0)-(CONTRACARGO_STRIPE_CLP[mes]||0));
       equalNumber(mes+' ingreso sin cartola ficticia',soloReporte.ingExp,clp);
       equalNumber(mes+' caja sin movimiento',soloReporte.ingOpUSD,0);
       equalNumber(mes+' desglose ingreso',p.ingExp,p.ingExpFee+p.ingExpRefacturacion+clp);
@@ -293,7 +312,7 @@ with tempfile.TemporaryDirectory() as tmp:
   });
   check('memo acumulado, TC de cierre y meses futuros excluidos',()=>{
     const p=plMes('2026-10');
-    equalNumber('Stripe',p.saldoStripeUSD,843.31);
+    equalNumber('Stripe',p.saldoStripeUSD,0);
     equalNumber('HighLevel',p.saldoHistoricoGHLPorConciliarUSD,1378.90);
     for(const campo of ['deudaPaises','porCobrarPaises','saldoHistoricoGHLPorConciliar','saldoStripe']){
       equalNumber(campo,p[campo],Math.round(p[campo+'USD']*982.28));
@@ -314,13 +333,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert.ok(ts.length);assert.ok(ts.every(t=>t.cat==='ingreso'));
   });
 
-  // El ledger mantiene 2715 entradas; los dos asientos generados no son histórico.
-  check('total histórico', () => equalNumber('entradas originales', raw.length, 2715));
+  // El ledger mantiene 2728 entradas; los dos asientos generados no son histórico.
+  check('total histórico', () => equalNumber('entradas originales', raw.length, 2728));
   check('total normalizado', () => {
-    equalNumber('históricos normalizados', normalized.filter(t=>t.historico).length, 2715);
-    equalNumber('incluidos reversos', normalized.length, 2717);
+    equalNumber('históricos normalizados', normalized.filter(t=>t.historico).length, 2728);
+    equalNumber('incluidos reversos', normalized.length, 2730);
   });
-  check('total combinado', () => equalNumber('incluidos reversos', txns.length, 2717));
+  check('total combinado', () => equalNumber('incluidos reversos', txns.length, 2730));
 
   check('dos reversos reales en septiembre, con CLP y clasificación originales', () => {
     const reversos = normalized.filter(t=>t.reverso);
@@ -386,7 +405,7 @@ with tempfile.TemporaryDirectory() as tmp:
     equalNumber('costo total eXp', plMes(null, movimientos).expDaniel, 100);
   });
   check('asientos excluidos de cuentas y del último cierre bancario T3', () => {
-    equalNumber('movimientos bancarios', normalized.filter(esMovimientoBancario).length, 2713);
+    equalNumber('movimientos bancarios', normalized.filter(esMovimientoBancario).length, 2726);
     const sinAsientos = normalized.filter(esMovimientoBancario);
     equalNumber('saldo agregado T3', plMes(null).deudaPaises, plMes(null, sinAsientos).deudaPaises);
     equalNumber('saldo USD agregado T3', plMes(null).deudaPaisesUSD, plMes(null, sinAsientos).deudaPaisesUSD);
@@ -653,7 +672,7 @@ with tempfile.TemporaryDirectory() as tmp:
       ingExpRefacturacion:268913,pauta:2363109,costoServ:545791,
       nomina:8693211,previred:1504464,colabUSD:3472360,comision:174420,
       totalTeam:13844455,totalOH:1494595,sii:461486,cred:1377831,
-      expGHL:1598925,expBanc:65820,expDaniel:0,ingNoOp:98,
+      expGHL:1598925,expBanc:66390,expDaniel:0,ingNoOp:98,
       deudaPaisesUSD:208.06,porCobrarPaisesUSD:352.04,deudaPrevired:2295343};
     for(const [k,v] of Object.entries(esperado)) equalNumber(k,p[k],v);
     const devoluciones=oct.filter(t=>t.sub==='devolucion').reduce((s,t)=>s+t.monto,0);
@@ -804,8 +823,8 @@ with tempfile.TemporaryDirectory() as tmp:
     for(const t of payouts) assert.equal(t.cat,'other');
     const otras=nov.filter(t=>t.desc==='STRIPE — ACH');assert.equal(otras.length,20);assert.equal(sumOrig(otras),9232.51);
     for(const t of otras) assert.equal(t.cat,'ingreso');
-    const p=plMes('2026-11');assert.equal(p.saldoStripeUSD,18.63);assert.equal(p.saldoStripeCalculadoUSD,861.94);
-    assert.equal(p.diferenciaStripePorConciliarUSD,843.31);
+    const p=plMes('2026-11');assert.equal(p.saldoStripeUSD,18.63);assert.equal(p.saldoStripeCalculadoUSD,18.63);
+    assert.equal(p.diferenciaStripePorConciliarUSD,0);
   });
   check('noviembre metadata Stripe sin contactos ni tarjetas',()=>{
     const permitidos=['date','desc','src','usd','cuenta','stripeId','stripeBalanceId','stripeTipo','stripeConcepto','walletId','entityId','saasPlanId','monto'];
